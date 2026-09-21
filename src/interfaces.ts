@@ -3,9 +3,28 @@ export const API_KEY = 'your_omdb_api_key';
 export interface Film {
     Title: string;
     Year: string;
+    Rated: string;
+    Released: string;
+    Genre: string;
+    Director: string;
+    Writer: string;
+    Actors: string;
+    Plot: string;
     imdbID: string;
     Type: string;
     Poster: string;
+    Language: string;
+    Contry: string;
+    Awards: string;
+    Ratings: { Source: string; Value: string }[];
+    Metascore: string;
+    imdbRating: string;
+    imdbVotes: string;
+    DVD: string;
+    BoxOffice: string;
+    Production: string;
+    Website: string;
+    Response: string;
 }
 
 export interface OmdbResponse {
@@ -17,4 +36,6 @@ export interface OmdbResponse {
 export interface AppState {
   films: Film[];
   searchTerm: string;
+  selectedFilm: Film | null;
+  isModalOpen: boolean;
 }
