@@ -69,6 +69,8 @@ User query:
         )
 
         response = chat.send_message(gemini_prompt)
+
+        # AGENT - Loop while waiting for the model to verify the films via tool call
         while response.function_calls:
             for function_call in response.function_call:
                 name = function_call.name
@@ -84,14 +86,12 @@ User query:
                         response={"result": tool_result}
                     )
                 )
+        ###  >>>
 
         try:
-            # Se la risposta include ancora Markdown (es. ```json ... ```), lo ripuliamo
-            raw_text = response.text.strip()
-            if raw_text.startswith("```"):
-                raw_text = raw_text.split("\n", 1)[1].rsplit("```", 1)[0].strip()
-
+            raw_text = self.clean_raw(response.text.strip())            
             data = json.loads(raw_text)
+
         except (json.JSONDecodeError, TypeError) as e:
             raise ValueError(f"Gemini returned an invalid JSON response: {str(e)}") from e
         
@@ -103,6 +103,15 @@ User query:
         }
 
         return { "suggest": suggest, "reason": reason }
+
+    """
+    Clean the response if include Markdown or ```json
+    """
+    def clean_raw(self, raw:str)->dict:
+        if raw.startswith("```"):
+            return raw.split("\n", 1)[1].rsplit("```", 1)[0].strip()
+
+        return raw
 
     def verify_film(self, title:str) -> dict:
         """Search for a movie by title in the REST database."""
