@@ -1,162 +1,157 @@
 # Vue Film App
 
-A movie discovery application built with Vue 3 and TypeScript, with a Django backend for experimenting with AI-powered, natural-language film search.
+A movie discovery application with a conversational assistant: describe what you feel like watching, refine the request in the chat, and get films that really exist.
 
-The project combines a movie discovery interface, a personal wishlist, and an AI-powered backend that uses Google Gemini to interpret search requests and extract structured criteria. It is also a hands-on project for exploring Python, Django, API integration, and the evaluation of AI-generated results.
+The frontend is built with Vue 3 and TypeScript, the backend with Django. Google Gemini interprets the requests and suggests films, and every suggestion is checked against the OMDb database before it is shown. It is also a hands-on project for exploring Python, Django, and how to make AI-generated results reliable.
 
 ## Features
 
-### Frontend
-- **Movie search:** Search the OMDb catalogue by title.
-- **Debounced search:** Avoid unnecessary requests while typing.
-- **Film details:** View information such as release year, genre, director, actors, and plot in a modal.
-- **Wishlist:** Add or remove films and persist the list in browser `localStorage`.
-- **Floating chat interface:** A chat-style UI with a message list and input field.
+### Film assistant
+- **Natural-language search:** Ask for films in your own words, in your own language.
+- **Conversation memory:** The assistant receives the last five exchanges, so a short reply such as "something more recent" is understood in context.
+- **Verified suggestions:** Gemini calls a tool that looks up each title on OMDb, and replaces the films that are not found.
+- **Follow-up questions:** Each answer can include a question that helps refine the search.
+- **Search quality tracking:** The backend stores each chat search, with the number of suggested titles and of those not found.
 
-### Backend and AI
-- **Natural-language query parsing:** Use Google Gemini to extract structured search criteria from a natural-language request.
-- **Structured AI responses:** Extract information such as genre, release year, director, actors, language, and an explanation of the interpretation.
-- **Film lookup:** Integrate with OMDb to retrieve film details and check suggested titles.
-- **Search quality tracking:** Store search information and track titles that cannot be found, supporting further analysis of AI-generated suggestions.
-
-### Development environment
-- **Containerized setup:** Run the Vue frontend and Django backend as separate services using Docker Compose.
-
-> **Current status:** The frontend movie discovery features and the Django AI-search backend are under development. The backend includes Gemini-based query interpretation and OMDb integration. The floating chat interface is not yet connected to the backend search endpoint.
+### Film browsing
+- **Title search:** Search the OMDb catalogue, with debounced requests while typing.
+- **Film details:** View release year, genre, director, actors, and plot in a modal.
+- **Wishlist:** Add or remove films. The list is kept in the browser.
+- **Persistent results:** The latest results and the conversation survive a page refresh, and end when the tab is closed.
 
 ## Tech stack
 
-### Frontend
-- Vue 3
-- TypeScript
-- Vite
-- Pinia
-- Axios
-- Bulma
-- Font Awesome
-- Lodash
+- **Frontend:** Vue 3, TypeScript, Vite, Pinia, Axios, Bulma, Font Awesome, Lodash
+- **Backend:** Python 3.13, Django 6, Google Gen AI SDK (Gemini), Requests, SQLite
+- **Development:** Docker, Docker Compose
 
-### Backend
-- Python 3.13
-- Django
-- Google Gen AI SDK (Gemini)
-- Requests (HTTP client)
-- SQLite
+## How the assistant works
 
-### Development tools
-- Docker
-- Docker Compose
-- ESLint
+1. The chat sends the message to Django, with the ID of the current session.
+2. The backend loads the last five exchanges of that session and passes them to Gemini with the new message.
+3. Gemini picks candidate films and checks each one with the `verify_film` tool, which queries OMDb.
+4. The backend checks on OMDb any returned title that the tool has not already confirmed, and leaves out those it cannot find.
+5. The search is saved, and the films are returned with their OMDb details and the follow-up question.
+
+The AI provider and the film database sit behind abstract classes, so either can be replaced without changing the rest of the application.
+
+### Design decisions
+
+The main choices, with the alternatives considered and their trade-offs:
+
+- [Verify every suggested film on OMDb](docs/decisions/001-verified-suggestions.md)
+- [Give the assistant a memory of the conversation](docs/decisions/002-conversation-memory.md)
 
 ## Project structure
 
 ```text
 vue-film-app/
 ├── backend/
-│   ├── config/          # Django project configuration
-│   ├── films/           # Film search, AI integration, and API logic
-│   ├── public/          # Public views and templates
-│   ├── Dockerfile
-│   ├── manage.py
-│   └── requirements.txt
+│   ├── config/              # Django project configuration
+│   ├── films/               # Search endpoint, models, and tests
+│   │   └── services/
+│   │       ├── ai/          # AI providers (Gemini)
+│   │       ├── api_films/   # Film databases (OMDb)
+│   │       └── film_search.py
+│   └── public/              # Public views and templates
 ├── frontend/
-│   ├── src/
-│   │   ├── components/  # Search, film cards, details modal, chat UI
-│   │   ├── App.vue
-│   │   ├── interfaces.ts
-│   │   └── store.ts     # Pinia application state
-│   ├── Dockerfile
-│   └── package.json
+│   └── src/
+│       ├── components/      # Search, film cards, details modal, chat
+│       ├── App.vue
+│       ├── interfaces.ts
+│       └── store.ts         # Pinia application state
+├── docs/decisions/          # Design decisions
 └── compose.yaml
 ```
 
-## Requirements
-
-- Docker and Docker Compose
-- An OMDb API key
-- A Google Gemini API key
-
 ## Getting started
 
-### 1. Configure environment variables
+You need Docker with Docker Compose, an OMDb API key, and a Google Gemini API key.
 
-Clone the repository and navigate to the project directory.
+### 1. Configure the environment variables
 
-Create a `backend/.env` file with the credentials required by the backend:
+Create `backend/.env`:
 
 ```env
+SECRET_KEY=a_long_random_string
 GEMINI_API_KEY=your_gemini_api_key
 OMDB_API_KEY=your_omdb_api_key
 ```
 
-Make sure the Django settings load these environment variables and that the `.env` file is excluded from version control.
+Create `frontend/.env`:
+
+```env
+VITE_OMDB_API_KEY=your_omdb_api_key
+```
+
+Both files are excluded from version control.
 
 ### 2. Start the application
 
-Run the following command from the project root:
+From the project root:
 
 ```bash
 docker compose up --build
 ```
 
+On the first run, create the database tables from another terminal:
+
+```bash
+docker compose exec backend python manage.py migrate
+```
+
 ### 3. Open the application
 
 - **Frontend:** http://localhost:5173
-- **Django backend:** http://localhost:8000
+- **Backend API:** http://localhost:8000/api/films/search/
 
-The Compose configuration mounts the source directories into the containers, allowing code changes to be picked up during development.
+The source directories are mounted into the containers, so code changes are picked up during development.
 
-## AI search endpoint
-
-The Django backend exposes an endpoint for interpreting natural-language film searches.
+## Search API
 
 ```http
-GET /api/films/search?s=<natural-language-query>
+GET /api/films/search/?s=<message>
+GET /api/films/search/<session-uuid>/?s=<message>
 ```
 
-Example:
+With a session UUID, the search is saved and the previous exchanges of that session are used as context. Without it, each request is independent and nothing is saved.
 
 ```bash
-curl --get "http://localhost:8000/api/films/search" \
+curl --get "http://localhost:8000/api/films/search/" \
   --data-urlencode "s=Find a comedy from the 1980s"
 ```
 
-Gemini interprets the query and extracts structured search criteria, including:
+The JSON response contains:
 
-- `title`
-- `genre`
-- `year`
-- `director`
-- `actors`
-- `language`
-- `reason`
+- `films`: the verified films, with their OMDb details
+- `titles`: the titles suggested by Gemini
+- `genre`, `year`, `director`, `actors`, `language`: the filters stated by the user
+- `reason`: how the request was interpreted
+- `suggest`: the follow-up question for the user
 
-The `reason` field explains how the natural-language request was interpreted.
+The endpoint accepts only GET requests, and returns HTTP 400 when the message is missing or shorter than three characters.
 
-The endpoint returns HTTP 400 when the search parameter is missing or shorter than three characters, and HTTP 405 for unsupported HTTP methods.
+## Development
 
-The AI and film-lookup services are being developed to support validation of suggested titles and the collection of search-quality metrics.
+Run the backend tests:
 
-## Frontend development
+```bash
+docker compose exec backend python manage.py test
+```
 
-To run the frontend outside Docker, navigate to the `frontend/` directory:
+Gemini and OMDb are replaced with test doubles, so the tests need no API keys or network connection.
+
+To run the frontend outside Docker, from the `frontend/` directory:
 
 ```bash
 npm install
 npm run dev
-```
-
-Available scripts:
-
-```bash
-npm run build    # Create a production build
+npm run build    # Production build
 npm run preview  # Preview the production build
-npm run lint     # Run ESLint
 ```
 
-## Notes
+## Known limitations
 
-- The wishlist is stored in browser `localStorage` and is not synchronized across browsers or devices.
-- The chat interface is not yet connected to the Django backend.
-- AI-generated criteria and film suggestions may require validation; the project explores ways to measure and improve result quality.
-- API keys must never be committed to source control. Keep external API credentials on the server and configure them through environment variables.
+- The title search calls OMDb directly from the browser, so the key in `frontend/.env` is visible to users. The Gemini key stays on the server.
+- When Gemini is temporarily unavailable, the request is not retried: the chat asks the user to try again.
+- The wishlist is stored in the browser and is not shared across devices.
