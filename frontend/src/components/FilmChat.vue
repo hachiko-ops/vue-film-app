@@ -7,17 +7,14 @@ import { useFilmStore } from '../store';
 const store = useFilmStore();
 const newUserMessage = ref('');
 
-// Generate a unique session ID for the user if it doesn't exist in localStorage
-let storeSessionId = localStorage.getItem('session_id');
-if( !storeSessionId ) {
-    storeSessionId = crypto.randomUUID();
-    localStorage.setItem('session_id', storeSessionId);
-}
+// The session ID survives a page refresh and ends when the tab is closed
+const sessionId = sessionStorage.getItem('session_id') ?? crypto.randomUUID();
+sessionStorage.setItem('session_id', sessionId);
 
 const sendMessage = () => {
     if (newUserMessage.value.trim() !== '') {
-        // Send the message to the backend for processing 
-        store.sendChatMessage(newUserMessage.value, storeSessionId);
+        // Send the message to the backend for processing
+        store.sendChatMessage(newUserMessage.value, sessionId);
 
         newUserMessage.value = '';
     }

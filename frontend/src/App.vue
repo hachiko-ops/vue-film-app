@@ -1,11 +1,14 @@
 <script setup lang="ts">
 import SearchBarHeader from './components/SearchBarHeader.vue';
 import FilmItem from './components/FilmItem.vue';
-import { useFilmStore } from './store';
+import { useFilmStore, saveSearch } from './store';
 import FilmDetailsModal from './components/FilmDetailsModal.vue';
 import FilmChat from './components/FilmChat.vue';
 
 const store = useFilmStore();
+
+// Save on every store change: the search bar updates the films without a store action
+store.$subscribe((_mutation, state) => saveSearch(state));
 </script>
 
 <template>

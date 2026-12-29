@@ -18,13 +18,13 @@ class GeminiService(BaseAIProvider):
         self.client = genai.Client()
         self.film_service = create_films_provider(film_provider)
 
-    def search_films(self, search: str) -> dict:
+    def search_films(self, search: str, history: list[dict] | None = None) -> dict:
         # Films found on OMDb by the verify_film tool, indexed by title.
         # If a returned title is in this collection, Gemini has already verified it with the tool;
         # otherwise, the application must check whether the film exists on OMDb.
         self.verify_films = {}
 
-        gemini_prompt = f"""
+        gemini_prompt = """
 You are a movie recommendation assistant.
 
 When the user asks for movie recommendations:
@@ -39,11 +39,11 @@ When the user asks for movie recommendations:
 Return a JSON object with exactly these eight fields:
 
 - "titles": a list of up to 10 film titles (aim for at least 3) that match the user's preferences, containing only movies for which the "verify_film" tool returned "found": true or "found": null. Write each title exactly as returned by the tool. If the user does not mention a specific title, actively recommend suitable films based on your general film knowledge, then verify them. Return an empty list only if the request does not concern finding or recommending films, or if every candidate was left out after verification.
-- "genre": the film genre explicitly mentioned in the query. If no genre is mentioned, return an empty string.
-- "year": the film release year explicitly mentioned in the query. If no year is mentioned, return an empty string.
-- "director": the film director explicitly mentioned in the query. If no director is mentioned, return an empty string.
-- "actors": a list of actors explicitly mentioned in the query. If no actors are mentioned, return an empty list.
-- "language": the film language explicitly mentioned in the query. If no language is mentioned, return an empty string.
+- "genre": the film genre explicitly mentioned by the user in the conversation. If no genre is mentioned, return an empty string.
+- "year": the film release year explicitly mentioned by the user in the conversation. If no year is mentioned, return an empty string.
+- "director": the film director explicitly mentioned by the user in the conversation. If no director is mentioned, return an empty string.
+- "actors": a list of actors explicitly mentioned by the user in the conversation. If no actors are mentioned, return an empty list.
+- "language": the film language explicitly mentioned by the user in the conversation. If no language is mentioned, return an empty string.
 - "reason": a short explanation of how you interpreted the query and which filters you extracted.
 - "suggest": a short, natural-language question, shown to the user in the chat, that helps refine the search further (for example about mood, period, or similar films they liked). If the query is ambiguous, or no film was found, use it to ask for the missing information. Always write it in the same language the user wrote the query in. Return an empty string only if there is nothing useful to ask.
 
@@ -52,25 +52,28 @@ Important rules:
 - Never include in "titles" a movie that you have not checked with the "verify_film" tool.
 - Extract search filters only from information explicitly stated by the user. Do not confuse inferred preferences with explicit filters.
 - Do not ask for clarification merely because optional search filters are missing.
+- If the user's message is short or incomplete, interpret it as an answer to your last "suggest" question.
+- Keep the filters stated earlier in the conversation, unless the user changes or removes them, or starts an unrelated search.
+- Do not recommend again a movie already listed in the "titles" of your previous messages, unless the user asks for it.
+- Your previous messages are shortened to "titles" and "suggest". Always answer with all eight fields.
 - Return only valid JSON, with exactly the eight fields specified above.
 - Use the correct data types: strings for genre, year, director, language, reason, and suggest; arrays of strings for titles and actors.
 - Never replace "titles" with "title" or any other field name. Always use the plural form "titles" for the list of candidate film titles.
 - Do not include any additional fields or metadata in the JSON response. Only return the specified eight fields.
-
-User query:
-{search}
     """
 
-        config = types.GenerateContentConfig(          
+        config = types.GenerateContentConfig(
+            system_instruction=gemini_prompt,
             tools=[self.verify_film]
         )
 
         chat = self.client.chats.create(
             model="gemini-3.5-flash-lite",
-            config=config
+            config=config,
+            history=self.build_history(history)
         )
 
-        response = chat.send_message(gemini_prompt)
+        response = chat.send_message(search)
 
         try:
             raw_text = self.clean_raw(response.text.strip())            
@@ -96,6 +99,26 @@ User query:
             return raw.split("\n", 1)[1].rsplit("```", 1)[0].strip()
 
         return raw
+
+    def build_history(self, history: list[dict] | None) -> list[types.Content]:
+        """Convert previous exchanges to Gemini messages: one "user" and one "model" each."""
+        contents = []
+        for item in history or []:
+            contents.append(types.Content(
+                role="user",
+                parts=[types.Part(text=item["query"])],
+            ))
+
+            answer = {
+                "titles": item["titles"],
+                "suggest": item["suggest"],
+            }
+            contents.append(types.Content(
+                role="model",
+                parts=[types.Part(text=json.dumps(answer, ensure_ascii=False))],
+            ))
+
+        return contents
 
     def verify_film(self, title:str) -> dict:
         """Search for a movie by title in the REST database."""

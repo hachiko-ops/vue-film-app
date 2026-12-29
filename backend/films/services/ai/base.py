@@ -2,13 +2,18 @@ from abc import ABC, abstractmethod
 
 class BaseAIProvider(ABC):
     @abstractmethod
-    def search_films(self, search: str) -> dict:
+    def search_films(self, search: str, history: list[dict] | None = None) -> dict:
         """
         Abstract method to search for films based on a query string.
 
         Args:
             search (str): The search query string.
-            session_id (str, optional): An optional session ID for tracking the request.
+            history (list[dict] | None): Previous exchanges of the same conversation,
+                from the oldest to the most recent. Each provider converts them to its
+                own format. Every item has the following keys:
+                    - query: the message written by the user.
+                    - titles: list of film titles suggested in reply.
+                    - suggest: the follow-up question shown to the user.
         Returns:
             dict: A dictionary containing the search results with the following keys:
                 - suggest: A dictionary containing the suggested films and their details, including:

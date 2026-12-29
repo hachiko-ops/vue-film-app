@@ -2,14 +2,31 @@ from .ai.factory import create_ai_provider
 from .api_films.factory import create_films_provider
 from ..models import SearchRequest
 
+# Number of previous exchanges sent to the AI provider as context
+HISTORY_LIMIT = 5
+
 class FilmSearchService:
     def __init__(self, ai_provider: str='gemini', film_provider: str='omdb'):
         self.ai_service = create_ai_provider(ai_provider)
         self.film_service = create_films_provider(film_provider)
 
+    def get_history(self, session_id:str ) -> list[dict]:
+        history = []
+        for s in SearchRequest.objects.filter(session_id=session_id).order_by("-id")[:HISTORY_LIMIT]:
+            history.append({
+                "query": s.search_query,
+                "titles": s.filters.get("titles"),
+                "suggest": s.filters.get("suggest")
+            })
+
+        # The query returns the most recent first: reverse to get the oldest first
+        return history[::-1]
+
     def search_films(self, search: str, session_id:str = None) -> dict:
+        history = self.get_history(session_id) if session_id else []
+
         try:
-            response = self.ai_service.search_films(search)        
+            response = self.ai_service.search_films(search, history)        
         except Exception as e:
             raise
 

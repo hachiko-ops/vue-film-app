@@ -3,17 +3,40 @@ import axios from "axios";
 import type { Film, AppState, ChatMessage, ChatSender } from "./interfaces.ts";
 import { API_URL, API_KEY, CHAT_API_URL } from "./interfaces";
 
+// Last results and chat messages: they survive a page refresh and end when the tab is closed
+type SavedSearch = Pick<AppState, "films" | "searchTerm" | "chatMessages">;
+const SAVED_SEARCH_KEY = "saved_search";
+
+export function saveSearch({ films, searchTerm, chatMessages }: SavedSearch): void {
+  sessionStorage.setItem(
+    SAVED_SEARCH_KEY,
+    JSON.stringify({ films, searchTerm, chatMessages }),
+  );
+}
+
+function loadSearch(): SavedSearch {
+  const saved = JSON.parse(sessionStorage.getItem(SAVED_SEARCH_KEY) || "{}");
+
+  return {
+    films: saved.films ?? [],
+    searchTerm: saved.searchTerm ?? "",
+    // JSON stores dates as strings: convert them back
+    chatMessages: (saved.chatMessages ?? []).map((message: ChatMessage) => ({
+      ...message,
+      timestamp: new Date(message.timestamp),
+    })),
+  };
+}
+
 export const useFilmStore = defineStore("filmStore", {
   state: () =>
     ({
-      films: [] as Film[],
-      searchTerm: "",
+      ...loadSearch(),
       selectedFilm: null as Film | null,
       isModalOpen: false,
       wishlist: JSON.parse(localStorage.getItem("wishlist") || "[]") as Film[],
       showWishlist: false,
       isChatOpen: false,
-      chatMessages: [] as ChatMessage[],
       isChatLoading: false,
     }) as AppState,
 
@@ -69,7 +92,8 @@ export const useFilmStore = defineStore("filmStore", {
       this.isChatLoading = true;
       try {
         const response = await axios.get(
-          CHAT_API_URL + "search/" + session_id + "?s=" + newMessage,
+          `${CHAT_API_URL}search/${session_id}/`,
+          { params: { s: newMessage } },
         );
         if (response.data.films.length == 0) {
           this.addMessage(response.data.suggest, "assistant");
@@ -85,7 +109,11 @@ export const useFilmStore = defineStore("filmStore", {
           this.addMessage(response.data.suggest, "assistant");
         }
       } catch (error) {
-        console.log(error);
+        console.error("Error sending chat message:", error);
+        this.addMessage(
+          "Something went wrong. Please try again in a moment.",
+          "assistant",
+        );
       } finally {
         this.isChatLoading = false;
       }
