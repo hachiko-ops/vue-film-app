@@ -15,10 +15,18 @@ class FilmSearchService:
 
         films_not_found_count = 0
 
-        response["suggest"]["films"] = []
-        for film in response['suggest'].get('titles',[]):
+        verified_films = response["verify_films"]
+        titles = list(dict.fromkeys(response["suggest"].get("titles") or []))
+
+        # Films already verified by the AI tool: details are available
+        response["suggest"]["films"] = [verified_films[title] for title in titles if title in verified_films]
+
+        # Titles not verified by the tool: check them directly on OMDb
+        titles_to_check = [title for title in titles if title not in verified_films]
+
+        for found in titles_to_check:
             try:
-                check = self.film_service.find_film(film)
+                check = self.film_service.find_film(found)
             except Exception:
                 films_not_found_count += 1
                 continue
@@ -26,8 +34,7 @@ class FilmSearchService:
             if check is not None:
                 response['suggest']['films'].append(check)
             else:
-                films_not_found_count += 1
-                
+                films_not_found_count += 1                
 
         if session_id is not None:
             request_record = SearchRequest(
@@ -35,7 +42,7 @@ class FilmSearchService:
                 search_query=search,
                 filters=response["suggest"],
                 reason=response["reason"],
-                suggested_films_count=len(response["suggest"].get("titles", [])),
+                suggested_films_count=len(titles),
                 films_not_found_count=films_not_found_count
             )
             request_record.save()

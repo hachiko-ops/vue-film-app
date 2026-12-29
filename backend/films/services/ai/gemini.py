@@ -19,31 +19,37 @@ class GeminiService(BaseAIProvider):
         self.film_service = create_films_provider(film_provider)
 
     def search_films(self, search: str) -> dict:
+        # Films found on OMDb by the verify_film tool, indexed by title.
+        # If a returned title is in this collection, Gemini has already verified it with the tool;
+        # otherwise, the application must check whether the film exists on OMDb.
+        self.verify_films = {}
 
         gemini_prompt = f"""
 You are a movie recommendation assistant.
 
 When the user asks for movie recommendations:
 1. Identify suitable candidate movies.
-2. Use the available movie search tool to verify candidates against the OMDb database.
-3. Base your final recommendations on the movies actually found.
-4. Do not claim that a movie was found unless the tool confirms it.
-5. Return the results in the required JSON format.
+2. Call the "verify_film" tool for every candidate, to check that it exists in the OMDb database.
+3. Handle each candidate according to the "found" value returned by the tool:
+   - true: keep the movie.
+   - null: the check failed because of a technical error. Keep the movie, do not replace it: the application will check it again.
+   - false: the movie is not in the database. Replace it with a different candidate and verify the new one. Make at most 3 replacement attempts for each movie: if the third one is also not found, leave that movie out.
+4. Return the results in the required JSON format.
 
 Return a JSON object with exactly these eight fields:
 
-- "titles": a list of 3 to 10 candidate film titles that could match the user's preferences. If the user does not mention a specific title, actively recommend suitable films based on your general film knowledge. Do not return an empty list just because the user has not provided a title. Return an empty list only if the request does not concern finding or recommending films.
+- "titles": a list of up to 10 film titles (aim for at least 3) that match the user's preferences, containing only movies for which the "verify_film" tool returned "found": true or "found": null. Write each title exactly as returned by the tool. If the user does not mention a specific title, actively recommend suitable films based on your general film knowledge, then verify them. Return an empty list only if the request does not concern finding or recommending films, or if every candidate was left out after verification.
 - "genre": the film genre explicitly mentioned in the query. If no genre is mentioned, return an empty string.
 - "year": the film release year explicitly mentioned in the query. If no year is mentioned, return an empty string.
 - "director": the film director explicitly mentioned in the query. If no director is mentioned, return an empty string.
 - "actors": a list of actors explicitly mentioned in the query. If no actors are mentioned, return an empty list.
 - "language": the film language explicitly mentioned in the query. If no language is mentioned, return an empty string.
 - "reason": a short explanation of how you interpreted the query and which filters you extracted.
-- "suggest": a short, natural-language question to ask the user if the query is ambiguous or lacks sufficient information to identify the intended search. If the query is clear enough to proceed, return an empty string.
+- "suggest": a short, natural-language question, shown to the user in the chat, that helps refine the search further (for example about mood, period, or similar films they liked). If the query is ambiguous, or no film was found, use it to ask for the missing information. Always write it in the same language the user wrote the query in. Return an empty string only if there is nothing useful to ask.
 
 Important rules:
 - Recommend real films that you know are likely to match the user's preferences.
-- Suggested titles are candidates, not verified database results. They will be checked against a film database separately.
+- Never include in "titles" a movie that you have not checked with the "verify_film" tool.
 - Extract search filters only from information explicitly stated by the user. Do not confuse inferred preferences with explicit filters.
 - Do not ask for clarification merely because optional search filters are missing.
 - Return only valid JSON, with exactly the eight fields specified above.
@@ -55,10 +61,6 @@ User query:
 {search}
     """
 
-        tools_map = {
-            "verify_film": self.verify_film
-        }
-
         config = types.GenerateContentConfig(          
             tools=[self.verify_film]
         )
@@ -69,24 +71,6 @@ User query:
         )
 
         response = chat.send_message(gemini_prompt)
-
-        # AGENT - Loop while waiting for the model to verify the films via tool call
-        while response.function_calls:
-            for function_call in response.function_call:
-                name = function_call.name
-                args = function_call.args
-
-                if name not in tools_map:
-                    continue
-
-                tool_result = tools_map[name](**args)
-                response = chat.send_message(
-                    types.Part.from_function_response(
-                        name=name,
-                        response={"result": tool_result}
-                    )
-                )
-        ###  >>>
 
         try:
             raw_text = self.clean_raw(response.text.strip())            
@@ -102,7 +86,7 @@ User query:
             for key in ["titles", "genre", "year", "director", "actors", "language", "reason", "suggest"]
         }
 
-        return { "suggest": suggest, "reason": reason }
+        return { "suggest": suggest, "reason": reason, "verify_films":self.verify_films}
 
     """
     Clean the response if include Markdown or ```json
@@ -115,7 +99,7 @@ User query:
 
     def verify_film(self, title:str) -> dict:
         """Search for a movie by title in the REST database."""
-        print(f"TOOL CALLED: find_film_db({title})")
+        print(f"TOOL CALLED: verify_film({title})", flush=True)
 
         try:
             film = self.film_service.find_film(title)
@@ -126,6 +110,9 @@ User query:
             return {"found": False, "title": title }
 
         keys = ["year","director","genre"]
+
+        self.verify_films[film.get("Title", title)] = film
+
         return {
             "found": True,
             "title": film.get("Title",title),
